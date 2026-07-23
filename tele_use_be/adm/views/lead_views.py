@@ -56,10 +56,10 @@ class UpdateCourse(APIView):
  
 class AddNewLead(APIView):   
     class InputSerializers(serializers.Serializer):
-        full_name=serializers.CharField(required=True)
+        full_name=serializers.CharField(required=False,allow_null=True,allow_blank=True)
         mobile=serializers.CharField(required=True)
         campaign_id=serializers.IntegerField(required=False)
-        enquiry_date=serializers.DateField(required=False)
+        enquiry_date=serializers.DateField(required=False,allow_null=True)
         
     def post(self,request):
         serializer=self.InputSerializers(data=request.data)
@@ -82,7 +82,7 @@ class FetchPipelineLead(APIView):
     class InputSerializers(serializers.Serializer):
         from_date = serializers.DateField(required=False)
         to_date = serializers.DateField(required=False)
-        date_filter_type = serializers.CharField(required=False, default="year")
+        date_filter_type = serializers.CharField(required=False, default="today")
         
         pipeline_stage_id = serializers.IntegerField(required=False, allow_null=True,default=0)
         lead_source_id = serializers.IntegerField(required=False, allow_null=True,default=0)
@@ -141,9 +141,9 @@ class LeadFormDetail(APIView):
     class InputSerializers(serializers.Serializer):
         # basic
         lead_id=serializers.IntegerField(required=True)
-        full_name=serializers.CharField(required=False,allow_null=True)
-        mobile_no=serializers.CharField(required=False,allow_null=True)
-        alt_mobile=serializers.CharField(required=False,allow_null=True,allow_blank=True)
+        fullname=serializers.CharField(required=False,allow_null=True)
+        mobile=serializers.CharField(required=False,allow_null=True)
+        alternative_mobile=serializers.CharField(required=False,allow_null=True,allow_blank=True)
         email=serializers.EmailField(required=False,allow_null=True,allow_blank=True)
         location=serializers.CharField(required=False,allow_null=True,allow_blank=True)
         education_id=serializers.IntegerField(required=False,allow_null=True)

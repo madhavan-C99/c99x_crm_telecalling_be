@@ -271,12 +271,12 @@ def lead_form_details(user, **data):
         print("Received data:", data)
         
         # ✅ Basic Info Update
-        if data.get("full_name"):
-            lead.full_name = data.get("full_name")
-        if data.get("mobile_no"):
-            lead.mobile_no = data.get("mobile_no")
-        if data.get("alt_mobile"):
-            lead.alternative_mobile = data.get("alt_mobile")
+        if data.get("fullname"):
+            lead.full_name = data.get("fullname")
+        if data.get("mobile"):
+            lead.mobile_no = data.get("mobile")
+        if data.get("alternative_mobile"):
+            lead.alternative_mobile = data.get("alternative_mobile")
         if data.get("email"):
             lead.email = data.get("email")
         if data.get("location"):
@@ -739,6 +739,13 @@ def add_new_lead(user,**data):
         if campaign is None:
             raise APIException("Campaign Not Found")
         
+        number_exists=Lead.objects.filter(mobile_no=data.get("mobile")).first()
+        print(number_exists)
+        if number_exists:
+            raise APIException(
+               f"{data.get("mobile")} already exists. Assigned to {number_exists.assigned_to}"
+            )
+        
         lead=Lead.objects.create(
             full_name=data.get("full_name"),
             mobile_no=data.get("mobile"),
@@ -751,7 +758,7 @@ def add_new_lead(user,**data):
             created_by=user
         )
         send_lead_assigned_notification(lead.id, lead.assigned_to_id,assigned_by_id=None)
-        return f"{lead.full_name} is add New Lead created"
+        return f"{lead.full_name} New Lead created successfully"
     except Exception as e:
         raise APIException(str(e))
     
@@ -760,12 +767,12 @@ def fetch_one_loss_detail(user,**data):
     try:
         id=data.get("lead_id")
         lead = Lead.objects.filter(id=data.get("lead_id")).first()
-
+        print(lead)
         if lead is None:
             raise APIException("Lead Not Found")
         
         loss=exec_raw_sql("D_FETCH_ONE_LOSS_LEAD_DATA",{"id":id})
-        # print(loss)
+        print(loss)
         
         return loss
     except Exception as e:

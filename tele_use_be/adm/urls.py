@@ -26,6 +26,7 @@ urlpatterns = [
     path('get_select_option',GetSelectOption.as_view()),
     path('collection_query',CollectionQueryApi.as_view()),    #collection api
     path('lead_upload_excel',ExcelUpload.as_view()),
+    path('lead_preview_excel',PreviewLeadExcel.as_view()),
     # path('export/<str:app_label>/<str:model_name>/', DynamicExportExcel.as_view()),  # excel formate change models
     # path('export/<str:table_name>/', DynamicExportExcel.as_view()),   # excel fromate change query datas
     # path('excel_export/', DynamicExportExcel.as_view()),

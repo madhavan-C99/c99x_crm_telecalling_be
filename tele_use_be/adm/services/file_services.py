@@ -2,59 +2,226 @@ import openpyxl
 # from ..models import *
 from ..models.daily_report_history import DailyReport
 from django.contrib.auth import get_user_model
-from .whatsapp_services import *
-# from rest_framework.exceptions import APIException
-# from .query_services import *
+from .whatsapp_services import assign_telecaller
+from ..models.leads import Lead
+from rest_framework.exceptions import APIException
+from .query_services import exec_raw_sql
 # from ..views.dynamic_pdf import *
-# from django.utils import timezone
-from ..services.dashboard_services import *
+from django.utils import timezone
+from datetime import datetime
+from ..services.dashboard_services import get_user_details
+from ..tasks.notification_task import send_lead_assigned_notification
+
+
+
+# def lead_upload_excel(**data):
+#     file_obj = data.get('file')
+
+#     wb = openpyxl.load_workbook(file_obj)
+#     sheet = wb.active
+
+#     already_assign = []
+#     success_count = 0      # Newly inserted count
+#     duplicate_count = 0    # Already exists count
+
+#     for row in sheet.iter_rows(min_row=2, values_only=True):
+#         if any(row):
+
+#             telecaller = assign_telecaller()
+
+#             full_name, mobile_no, lead_source = row[:3]
+
+#             lead = Lead.objects.filter(mobile_no=mobile_no).first()
+
+#             if lead:
+#                 duplicate_count += 1
+
+#                 already_assign.append(
+#                     f"{mobile_no} already exists. Assigned to {lead.assigned_to}"
+#                 )
+
+#             else:
+#                 Lead.objects.create(
+#                     full_name=full_name,
+#                     mobile_no=mobile_no,
+#                     current_status="Working",
+#                     pipeline_stage_id=1,
+#                     priority_id=4,
+#                     assigned_to=telecaller
+#                 )
+
+#                 success_count += 1
+
+#     return {
+#         "total_rows": sheet.max_row - 1,
+#         "success_count": success_count,
+#         "duplicate_count": duplicate_count,
+#         "duplicates": already_assign,
+#         "message": f"{success_count} leads inserted successfully."
+#     }
+    
+
+
+
+
+
 
 def lead_upload_excel(**data):
-    file_obj = data.get('file')
+    """
+    Same save logic as lead_upload_excel(), but takes an already-parsed
+    JSON list of leads (from the frontend preview/edit step) instead of
+    reading an excel file.
+ 
+    Expected `data`:
+    {
+        "leads": [
+            {"full_name": "Ravi Kumar", "mobile_no": "9876543213", "lead_source": "Insta"},
+            ...
+        ]
+    }
+    """
+ 
+    leads = data.get("leads") or []
+    print(leads)
+ 
+    already_assign = []
+    success_count = 0      # Newly inserted count
+    duplicate_count = 0    # Already exists count (re-checked here, at save time)
+ 
+    for item in leads:
+ 
+        full_name = item.get("full_name")
+        mobile_no = item.get("mobile_no")
+        lead_source_id = item.get("lead_source")
+        campaign = item.get("campaign_name")
+ 
+        # re-check duplicate at save time too — DB could have changed
+        # since the preview step ran
+        lead = Lead.objects.filter(mobile_no=mobile_no).first()
+ 
+        if lead:
+            duplicate_count += 1
+ 
+            already_assign.append(
+                f"{mobile_no} already exists. Assigned to {lead.assigned_to}"
+            )
+            continue
+ 
+        telecaller = assign_telecaller()
+ 
+        lead=Lead.objects.create(
+            full_name=full_name,
+            mobile_no=mobile_no,
+            current_status="Working",
+            pipeline_stage_id=1,
+            priority_id=4,
+            assigned_to=telecaller,
+            lead_source_id=lead_source_id,
+            campaign_id=campaign
+        )
+        send_lead_assigned_notification(lead.id, lead.assigned_to,assigned_by_id=None)
+        success_count += 1
+ 
+    return {
+        "total_rows": len(leads),
+        "success_count": success_count,
+        "duplicate_count": duplicate_count,
+        "duplicates": already_assign,
+        "message": f"{success_count} leads inserted successfully.",
+    }
+
+
+def preview_lead_excel(**data):
+
+    file_obj = data.get("file")
 
     wb = openpyxl.load_workbook(file_obj)
     sheet = wb.active
 
-    already_assign = []
-    success_count = 0      # Newly inserted count
-    duplicate_count = 0    # Already exists count
+    preview_data = []
 
-    for row in sheet.iter_rows(min_row=2, values_only=True):
-        if any(row):
+    total_rows = 0
+    valid_rows = 0
+    duplicate_rows = 0
+    error_rows = 0
 
-            telecaller = assign_telecaller()
+    for index, row in enumerate(sheet.iter_rows(min_row=2, values_only=True), start=2):
 
-            full_name, mobile_no, lead_source = row[:3]
+        if not any(row):
+            continue
+
+        total_rows += 1
+
+        full_name = row[0]
+        mobile_no = str(row[1]).strip() if row[1] else ""
+        lead_source = row[2]
+        campaign_name=row[3]
+
+        status = "Valid"
+        message = ""
+
+        if not full_name:
+            status = "Error"
+            message = "Full Name Required"
+
+        elif not mobile_no:
+            status = "Error"
+            message = "Mobile Number Required"
+
+        elif len(mobile_no) != 10:
+            status = "Error"
+            message = "Invalid Mobile Number"
+
+        else:
 
             lead = Lead.objects.filter(mobile_no=mobile_no).first()
 
             if lead:
-                duplicate_count += 1
 
-                already_assign.append(
-                    f"{mobile_no} already exists. Assigned to {lead.assigned_to}"
-                )
+                status = "Duplicate"
+                message = f"Already Assigned to {lead.assigned_to}"
 
-            else:
-                Lead.objects.create(
-                    full_name=full_name,
-                    mobile_no=mobile_no,
-                    current_status="Working",
-                    pipeline_stage_id=1,
-                    priority_id=4,
-                    assigned_to=telecaller
-                )
+        if status == "Valid":
+            valid_rows += 1
 
-                success_count += 1
+        elif status == "Duplicate":
+            duplicate_rows += 1
+
+        else:
+            error_rows += 1
+
+        preview_data.append({
+
+            "row": index,
+
+            "full_name": full_name,
+
+            "mobile_no": mobile_no,
+
+            "lead_source": lead_source,
+            
+            "campaign_name":campaign_name,
+
+            "status": status,
+
+            "message": message
+
+        })
 
     return {
-        "total_rows": sheet.max_row - 1,
-        "success_count": success_count,
-        "duplicate_count": duplicate_count,
-        "duplicates": already_assign,
-        "message": f"{success_count} leads inserted successfully."
+
+        "total_rows": total_rows,
+
+        "valid_rows": valid_rows,
+
+        "duplicate_rows": duplicate_rows,
+
+        "error_rows": error_rows,
+
+        "preview_data": preview_data
+
     }
-    
+
 
 
 

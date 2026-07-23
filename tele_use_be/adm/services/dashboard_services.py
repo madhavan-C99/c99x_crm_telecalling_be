@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from ..services.query_services import exec_raw_sql
 from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
+from ..models.follow_up import FollowUp
 
 
 
@@ -383,35 +384,80 @@ def mark_notification_read(user, **data):
     try:
         notification_id = data.get("notification_id")
 
-        # ✅ .filter() illa, .get() use pannu - single object kedaikkum
-        try:
-            notification = Notification.objects.filter(id=notification_id, user_id=user.id).first()
-        except Notification.DoesNotExist:
+        notification = Notification.objects.filter(
+            id=notification_id,
+            user_id=user.id
+        ).first()
+
+        if not notification:
             raise APIException("Notification not found")
 
+        # Notification read
         notification.is_read = True
-        notification.read_at = timezone.now()
+        notification.updated_at = timezone.now()
         notification.save()
 
-        # WebSocket vazhi group ku "refresh" trigger anuppu
+        # -----------------------------------
+        # FollowUp notification update
+        # -----------------------------------
+        if notification.follow_up_id:
+
+            # Current followup notification
+            Notification.objects.filter(
+                follow_up_id=notification.follow_up_id,
+                user_id=user.id
+            ).update(
+                is_read=True,
+                updated_at=timezone.now(),
+                updated_by=user.username
+            )
+
+            # Missed followup notifications
+            Notification.objects.filter(
+                follow_up_id=notification.follow_up_id,
+                notification_type="missed_followup",
+                user_id=user.id
+            ).update(
+                is_read=True,
+                updated_at=timezone.now(),
+                updated_by=user.username
+            )
+            
+            Notification.objects.filter(
+                follow_up_id=notification.follow_up_id,
+                notification_type="lead_notificayion=",
+                user_id=user.id
+            ).update(
+                is_read=True,
+                updated_at=timezone.now(),
+                updated_by=user.username
+            )
+
+            follow=FollowUp.objects.filter(id=notification.follow_up_id).first()
+            
+            follow.is_read=True
+            follow.save()
+        
+        
+        # websocket
         channel_layer = get_channel_layer()
         group_name = get_group_name(notification.notification_type, user.id)
-        print(group_name)
-        
-        if group_name==f"notif_user_{user.id}":
-            type="refresh_notifications"
-        if group_name==f"reminder_user_{user.id}":
-            type="refresh_remainder"
-            
+
+        if group_name == f"notif_user_{user.id}":
+            event_type = "refresh_notifications"
+        else:
+            event_type = "refresh_remainder"
+
         async_to_sync(channel_layer.group_send)(
             group_name,
             {
-                "type": type,   # consumer method name
+                "type": event_type,
                 "user_id": user.id,
             }
         )
 
         return {"success": True, "id": notification.id}
+
     except APIException:
         raise
     except Exception as e:
